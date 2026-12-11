@@ -5,7 +5,7 @@ import sys
 class StackMachine:
     # Стековая машина для пошагового вычисления постфиксных выражений
 
-    OPERATORS = ("+", "-", "*", "/", "~")
+    OPERATORS = ("+", "-", "*", "/", "~", "!")
 
     def __init__(self):
         self.stack = []
@@ -76,6 +76,10 @@ class StackMachine:
                     "Делить на ноль нельзя"
                 )
             result = x / y
+
+        elif operator == "!":
+            result = x ** y
+
         else:  # Оператор '~'
             if x == 0 or y == 0:
                 total = sum(self.stack) + x + y

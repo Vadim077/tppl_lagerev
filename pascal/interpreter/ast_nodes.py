@@ -44,3 +44,7 @@ class UnaryOp(ASTNode):
 @dataclass(frozen=True)
 class NoOp(ASTNode):
     pass
+
+@dataclass()
+class Print(ASTNode):
+    expr: ASTNode

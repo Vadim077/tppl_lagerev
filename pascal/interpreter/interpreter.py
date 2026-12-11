@@ -1,6 +1,6 @@
 from typing import Any
 
-from .ast_nodes import ASTNode, Assign, BinOp, Block, NoOp, Num, UnaryOp, Var
+from .ast_nodes import ASTNode, Assign, BinOp, Block, NoOp, Num, UnaryOp, Var, Print
 from .errors import RuntimeError_
 from .parser import Parser
 
@@ -89,3 +89,11 @@ class Interpreter(NodeVisitor):
                 if right == 0:
                     raise RuntimeError_(node.op.line, node.op.column, "division by zero")
                 return left / right
+            case "MOD":
+                if right == 0:
+                    raise RuntimeError_(node.op.line, node.op.column, "division by zero")
+                return int(left) % int(right)
+
+    def visit_print(self, node: Print) -> None:
+        value = self.visit(node.expr)
+        print(value)

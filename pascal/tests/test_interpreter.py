@@ -2,9 +2,6 @@ import json
 import os
 import subprocess
 import sys
-
-import pytest
-
 from interpreter.ast_nodes import ASTNode
 from interpreter.cli import main
 from interpreter.errors import LexicalError, RuntimeError_, SyntaxError_

@@ -10,6 +10,8 @@ class Lexer:
     KEYWORDS = {
         "BEGIN": TokenType.BEGIN,
         "END": TokenType.END,
+        'MOD': TokenType.OPERATOR,
+        'PRINT': TokenType.PRINT,
     }
 
     SINGLE_TOKENS = {

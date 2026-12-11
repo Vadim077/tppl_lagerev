@@ -14,7 +14,8 @@ class TokenType(Enum):
     RPAREN = auto()
     DOT = auto()
     EOF = auto()
-
+    PRINT= auto()
+    MOD = auto()
 
 @dataclass(frozen=True)
 class Token:

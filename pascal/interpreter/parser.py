@@ -1,4 +1,4 @@
-from .ast_nodes import Assign, BinOp, Block, NoOp, Num, UnaryOp, Var
+from .ast_nodes import Assign, BinOp, Block, NoOp, Num, UnaryOp, Var, Print
 from .errors import SyntaxError_
 from .lexer import Lexer
 from .tokens import TokenType
@@ -55,20 +55,25 @@ class Parser:
         while self.current.type == TokenType.SEMI:
             self.eat(TokenType.SEMI, "';'")
             nodes.append(self.statement())
-
-        # Два оператора подряд без точки с запятой
-        if self.current.type in (TokenType.BEGIN, TokenType.ID):
+        if self.current.type in (TokenType.BEGIN, TokenType.ID, TokenType.PRINT):
             raise SyntaxError_(self.current.line, self.current.column, "expected ';'")
-
         return nodes
 
     def statement(self):
         """Разбирает один оператор или пустую строку"""
         if self.current.type == TokenType.BEGIN:
             return self.complex_statement()
+
+        if self.current.type == TokenType.PRINT:
+            return self.print_statement()
+        
         if self.current.type == TokenType.ID:
             return self.assignment()
         return NoOp()
+
+    def print_statement(self):
+        self.eat(TokenType.PRINT, "'PRINT'")
+        return Print(self.expr())
 
     def assignment(self):
         """Разбирает присваивание вида x := expr"""
@@ -93,8 +98,9 @@ class Parser:
         return self._binary(self.term, ("+", "-"))
 
     def term(self):
-        """Разбирает умножение и деление"""
-        return self._binary(self.factor, ("*", "/"))
+        """Разбирает умножение, деление и MOD"""
+        return self._binary(self.factor, ("*", "/", "MOD"))
+    
 
     def factor(self):
         """Разбирает число, скобки, переменную или знак"""
