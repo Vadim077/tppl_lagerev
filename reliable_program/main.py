@@ -92,6 +92,7 @@ def worker(
     stats: dict[str, int],
     stats_lock: threading.Lock,
     stop_event: threading.Event,
+    deadline: float,
 ) -> None:
     """Один TCP-поток опроса сервера с автоматическим переподключением"""
     hosts = cfg["hosts"]
@@ -104,14 +105,19 @@ def worker(
             if valid:
                 stats["valid"] += 1
 
-    while not stop_event.is_set():
+    def current_timeout() -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        return min(IO_TIMEOUT, left)
+
+    while not stop_event.is_set() and time.monotonic() < deadline:
         host = hosts[host_idx % len(hosts)]
-        host_idx += 1
         sock: socket.socket | None = None
 
         try:
-            sock = socket.create_connection((host, cfg["port"]), timeout=IO_TIMEOUT)
-            sock.settimeout(IO_TIMEOUT)
+            sock = socket.create_connection((host, cfg["port"]), timeout=current_timeout())
+            sock.settimeout(current_timeout())
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
             sock.sendall(AUTH_KEY)
@@ -119,7 +125,8 @@ def worker(
                 raise ConnectionError("Auth failed")
 
             backoff = 0.1
-            while not stop_event.is_set():
+            while not stop_event.is_set() and time.monotonic() < deadline:
+                sock.settimeout(current_timeout())
                 sock.sendall(GET_CMD)
                 packet = recv_exact(sock, cfg["packet_size"])
                 if not packet:
@@ -131,15 +138,17 @@ def worker(
                 parsed = parse_packet(packet, cfg)
                 if parsed is None:
                     add_stat(valid=False)
-                    continue
+                    break
 
                 key, row = parsed
                 add_stat(valid=True)
                 writer.save(key, row)
 
         except (OSError, TimeoutError):
-            if not stop_event.is_set():
-                stop_event.wait(backoff)
+            host_idx += 1
+            if not stop_event.is_set() and time.monotonic() < deadline:
+                left = deadline - time.monotonic()
+                stop_event.wait(min(backoff, max(0.0, left)))
                 backoff = min(backoff * 2, 1.0)
         finally:
             if sock is not None:
@@ -159,6 +168,7 @@ def collect(
     """Запустить параллельный сбор и вернуть {сервер: (received, valid, saved)}"""
     base_dir = Path.cwd() if output_dir is None else output_dir
     stop_event = threading.Event()
+    deadline = time.monotonic() + duration
     writers: dict[str, CsvWriter] = {}
     stats_map: dict[str, dict[str, int]] = {}
     threads: list[threading.Thread] = []
@@ -174,12 +184,11 @@ def collect(
         for _ in range(connections):
             t = threading.Thread(
                 target=worker,
-                args=(cfg, writer, stats, stats_lock, stop_event),
+                args=(cfg, writer, stats, stats_lock, stop_event, deadline),
             )
             threads.append(t)
             t.start()
 
-    deadline = time.monotonic() + duration
     try:
         while not stop_event.is_set():
             remaining = deadline - time.monotonic()
