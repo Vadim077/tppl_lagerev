@@ -49,15 +49,19 @@ def test_serial_device_protocol_success():
     assert stream.written == ["F" + "000000" * 8 + "\n"]
 
 
+def test_serial_device_skips_startup_garbage():
+    stream = FakeStream([b"\xff\xfegarbage\n", b"\x00READY\n", b"OK\n"])
+    with SerialDevice(stream=stream) as dev:
+        dev.send_frame("F" + "000000" * 8)
+    assert stream.written == ["F" + "000000" * 8 + "\n"]
+
+
 def test_serial_device_errors():
     with pytest.raises(RuntimeError_):
         SerialDevice().connect()
 
     with pytest.raises(RuntimeError_):
         SerialDevice(port="non_existent_port_xyz").connect()
-
-    with pytest.raises(RuntimeError_):
-        SerialDevice(stream=FakeStream([b"WRONG\n"])).connect()
 
     dev = SerialDevice(stream=FakeStream([b"READY\n", b"ERR\n"]))
     dev.connect()

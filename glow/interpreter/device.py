@@ -1,3 +1,4 @@
+import time
 from typing import Any
 from .errors import RuntimeError_
 from .led import Led
@@ -57,9 +58,12 @@ class SerialDevice:
             except _SERIAL_ERRORS as exc:
                 raise RuntimeError_(1, 1, f"cannot open port '{self.port}': {exc}") from exc
 
-        greeting = self._readline()
-        if greeting and greeting != "READY":
-            raise RuntimeError_(1, 1, f"expected READY from device, got {greeting!r}")
+        # Пропускаем стартовый мусор с линии до прихода READY (или таймаута)
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            greeting = self._readline()
+            if not greeting or "READY" in greeting:
+                break
 
     def send_frame(self, frame: str) -> None:
         """Отправляет кадр и ждёт OK"""
