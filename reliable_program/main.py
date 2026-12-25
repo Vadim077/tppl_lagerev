@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 from pathlib import Path
 import socket
 import struct
@@ -14,6 +15,7 @@ GET_CMD = b"get"
 DEFAULT_HOSTS = ("95.163.237.76", "84.237.21.36")
 CONNECTIONS_PER_SERVER = 4
 IO_TIMEOUT = 2.0
+MAX_REPEATS = 4
 
 SERVERS = (
     {
@@ -58,6 +60,17 @@ def parse_packet(packet: bytes, cfg: dict) -> tuple[bytes, tuple] | None:
     if sum(payload) % 256 != packet[-1]:
         return None
     return payload, struct.unpack(cfg["format"], payload)
+
+
+def is_reasonable_row(cfg: dict, row: tuple) -> bool:
+    """Отфильтровать явные аномалии датчика"""
+    if cfg["name"] == "server1":
+        _, temp, pressure = row
+        return math.isfinite(temp) and -50.0 <= temp <= 100.0 and 500 <= pressure <= 1500
+    if cfg["name"] == "server2":
+        _, x, y, z = row
+        return all(-1000 <= v <= 1000 for v in (x, y, z))
+    return True
 
 
 class CsvWriter:
@@ -125,6 +138,8 @@ def worker(
                 raise ConnectionError("Auth failed")
 
             backoff = 0.1
+            last_key: bytes | None = None
+            repeat_count = 0
             while not stop_event.is_set() and time.monotonic() < deadline:
                 sock.settimeout(current_timeout())
                 sock.sendall(GET_CMD)
@@ -142,7 +157,17 @@ def worker(
 
                 key, row = parsed
                 add_stat(valid=True)
-                writer.save(key, row)
+
+                if key == last_key:
+                    repeat_count += 1
+                    if repeat_count >= MAX_REPEATS:
+                        break
+                else:
+                    last_key = key
+                    repeat_count = 1
+
+                if is_reasonable_row(cfg, row):
+                    writer.save(key, row)
 
         except (OSError, TimeoutError):
             host_idx += 1

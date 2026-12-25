@@ -9,7 +9,16 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from main import AUTH_KEY, AUTH_RESPONSE, GET_CMD, SERVERS, CsvWriter, collect, parse_packet
+from main import (
+    AUTH_KEY,
+    AUTH_RESPONSE,
+    GET_CMD,
+    SERVERS,
+    CsvWriter,
+    collect,
+    is_reasonable_row,
+    parse_packet,
+)
 
 SERVER1, SERVER2 = SERVERS
 
@@ -127,6 +136,32 @@ class ReliableProgramTests(unittest.TestCase):
                 with (Path(tmp) / "temp_pressure.csv").open("r", encoding="utf-8", newline="") as f:
                     rows = list(csv.reader(f))
                 self.assertEqual(len(rows), 3)
+        finally:
+            srv_stop.set()
+            srv_thread.join(timeout=1.0)
+
+    def test_filters_anomalies_and_reconnects_on_repeats(self) -> None:
+        self.assertTrue(is_reasonable_row(SERVER1, (1, 21.5, 1013)))
+        self.assertFalse(is_reasonable_row(SERVER1, (1, 999.99, -500)))
+        self.assertTrue(is_reasonable_row(SERVER2, (1, -10, 0, 45)))
+        self.assertFalse(is_reasonable_row(SERVER2, (1, 3584, 3328, 3713)))
+
+        dup = make_packet(">Qfh", 1000, 20.5, 1010)
+        anomaly = make_packet(">Qfh", 1001, 999.99, -500)
+        good2 = make_packet(">Qfh", 1002, 22.0, 1012)
+        # 4 одинаковых пакета подряд должны вызвать переподключение,
+        # после чего поток получит аномалию (отбросит её) и good2 (сохранит).
+        responses = [dup, dup, dup, dup, anomaly, good2]
+
+        port, srv_stop, srv_thread = start_mock_server(responses)
+        try:
+            cfg = {**SERVER1, "port": port, "hosts": ("127.0.0.1",)}
+            with tempfile.TemporaryDirectory() as tmp:
+                results = collect(0.5, servers=(cfg,), connections=1, output_dir=Path(tmp))
+                self.assertEqual(results["server1"], (6, 6, 2))
+                with (Path(tmp) / "temp_pressure.csv").open("r", encoding="utf-8", newline="") as f:
+                    rows = list(csv.reader(f))
+                self.assertEqual([r[0] for r in rows[1:]], ["1000", "1002"])
         finally:
             srv_stop.set()
             srv_thread.join(timeout=1.0)
